@@ -1,6 +1,5 @@
 
 import AbstractSource from './AbstractSource.js';
-import os from 'node:os';
 
 const DEFAULT_ACTIVE_TIMEOUT_MS = 500;
 
