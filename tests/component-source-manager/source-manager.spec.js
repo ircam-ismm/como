@@ -15,15 +15,15 @@ describe('# SourceManager', () => {
   let client, server;
 
   const configs = {
-    comote: {
-      type: 'comote',
-      id: 'comote-test',
+    websocket: {
+      type: 'websocket',
+      id: 'websocket-test',
       port: 9881,
       verbose: false,
     },
-    riot: {
-      type: 'riot',
-      id: 'riot-test',
+    osc: {
+      type: 'osc',
+      id: 'osc-test',
       port: 9881,
       verbose: false,
     },
@@ -36,13 +36,13 @@ describe('# SourceManager', () => {
     aggregated: {
       type: 'aggregated',
       id: 'aggregated-test',
-      sources: ['comote-test', 'riot-test'],
+      sources: ['websocket-test', 'osc-test'],
       verbose: false,
     },
     oscBridge: {
       type: 'osc-bridge',
       id: 'osc-bridge-test',
-      source: 'riot-test',
+      source: 'osc-test',
       verbose: false,
     },
   };
@@ -67,7 +67,7 @@ describe('# SourceManager', () => {
   describe(`## createSource`, () => {
 
     describe(`### websocket`, () => {
-      const config = configs.comote;
+      const config = configs.websocket;
 
       it(`should create a source locally`, async () => {
         const sourceId = await client.sourceManager.createSource(config);
@@ -117,7 +117,7 @@ describe('# SourceManager', () => {
     });
 
     describe(`### osc`, () => {
-      const config = configs.riot;
+      const config = configs.osc;
 
       it(`should create a source locally`, async () => {
         const sourceId = await client.sourceManager.createSource(config);
@@ -218,8 +218,8 @@ describe('# SourceManager', () => {
 
     describe('### aggregated', () => {
       it(`should create a source locally (server)`, async () => {
-        await client.sourceManager.createSource(configs.riot);
-        await client.sourceManager.createSource(configs.comote);
+        await client.sourceManager.createSource(configs.osc);
+        await client.sourceManager.createSource(configs.websocket);
 
         const sourceId = await server.sourceManager.createSource(configs.aggregated);
         assert.equal(sourceId, configs.aggregated.id);
@@ -244,8 +244,8 @@ describe('# SourceManager', () => {
 
       // @todo - make sure everything is synchronous here
       it(`should create a source locally (client)`, async () => {
-        await client.sourceManager.createSource(configs.riot);
-        await client.sourceManager.createSource(configs.comote);
+        await client.sourceManager.createSource(configs.osc);
+        await client.sourceManager.createSource(configs.websocket);
 
         const sourceId = await client.sourceManager.createSource(configs.aggregated);
         assert.equal(sourceId, configs.aggregated.id);
@@ -269,8 +269,8 @@ describe('# SourceManager', () => {
       });
 
       it(`should create a source through rfc`, async () => {
-        await client.sourceManager.createSource(configs.riot);
-        await client.sourceManager.createSource(configs.comote);
+        await client.sourceManager.createSource(configs.osc);
+        await client.sourceManager.createSource(configs.websocket);
 
         const sourceId = await client.sourceManager.createSource(configs.aggregated, server.nodeId);
         assert.equal(sourceId, configs.aggregated.id);
@@ -309,7 +309,7 @@ describe('# SourceManager', () => {
 
     describe('### osc-bridge', () => {
       it(`should create a source locally`, async () => {
-        await client.sourceManager.createSource(configs.riot);
+        await client.sourceManager.createSource(configs.osc);
         const sourceId = await client.sourceManager.createSource(configs.oscBridge);
         assert.equal(sourceId, configs.oscBridge.id);
 
@@ -329,7 +329,7 @@ describe('# SourceManager', () => {
       });
 
       it(`should create a through rfc`, async () => {
-        await client.sourceManager.createSource(configs.riot);
+        await client.sourceManager.createSource(configs.osc);
         const sourceId = await client.sourceManager.createSource(configs.oscBridge, server.nodeId);
         assert.equal(sourceId, configs.oscBridge.id);
 
@@ -354,11 +354,11 @@ describe('# SourceManager', () => {
     });
 
     it(`should throw if two sources are created with the same id (1)`, async () => {
-      await server.sourceManager.createSource(configs.riot);
+      await server.sourceManager.createSource(configs.osc);
       let errored = false;
 
       try {
-        await server.sourceManager.createSource(configs.riot);
+        await server.sourceManager.createSource(configs.osc);
       } catch (err) {
         console.log(err.message);
         errored = true;
@@ -368,11 +368,11 @@ describe('# SourceManager', () => {
     });
 
     it(`should throw if two sources are created with the same id (2)`, async () => {
-      await client.sourceManager.createSource(configs.riot);
+      await client.sourceManager.createSource(configs.osc);
       let errored = false;
 
       try {
-        await client.sourceManager.createSource(configs.riot);
+        await client.sourceManager.createSource(configs.osc);
       } catch (err) {
         console.log(err.message);
         errored = true;
@@ -384,13 +384,13 @@ describe('# SourceManager', () => {
 
   describe(`## getSource`, () => {
     it('should be able to create a source and get it right after on same node', async () => {
-      const sourceId = await client.sourceManager.createSource(configs.comote);
+      const sourceId = await client.sourceManager.createSource(configs.websocket);
       const source = client.sourceManager.getSource(sourceId);
       assert.isNotNull(source);
     });
 
     it(`should return owned state if source was created on same node + stream should be dispatched synchronously`, async () => {
-      const sourceId = await client.sourceManager.createSource(configs.comote);
+      const sourceId = await client.sourceManager.createSource(configs.websocket);
       const source = await client.sourceManager.getSource(sourceId);
       assert.isTrue(source.isOwner);
 
@@ -409,7 +409,7 @@ describe('# SourceManager', () => {
     });
 
     it(`should return attach state if "createSource" and "getSource" are called on different nodes`, async () => {
-      const sourceId = await client.sourceManager.createSource(configs.comote);
+      const sourceId = await client.sourceManager.createSource(configs.websocket);
       const source = await server.sourceManager.getSource(sourceId);
       assert.isFalse(source.isOwner);
     });
@@ -417,7 +417,7 @@ describe('# SourceManager', () => {
 
   describe(`## sourceExists`, () => {
     it('should work', async () => {
-      const sourceId = await client.sourceManager.createSource(configs.comote);
+      const sourceId = await client.sourceManager.createSource(configs.websocket);
 
       assert.isFalse(client.sourceManager.sourceExists('does-exists'));
       assert.isTrue(client.sourceManager.sourceExists(sourceId));
