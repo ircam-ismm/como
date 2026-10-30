@@ -127,6 +127,7 @@ export default class RiotSource extends AbstractSource {
 
   #onOscMessage = message => {
     const { id } = getMetaFromMessage(message);
+
     if (id === this.#config.id) {
       clearTimeout(this.#activeTimeoutId);
 

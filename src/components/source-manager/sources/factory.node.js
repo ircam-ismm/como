@@ -1,6 +1,9 @@
 import {
-  Server as ComoteServer,
-} from '@ircam/comote-helpers/server.js';
+  EventEmitter,
+} from 'node:events';
+import {
+  WebSocketServer,
+} from 'ws';
 import {
   Server as OscServer,
   Client as OscClient,
@@ -30,13 +33,15 @@ export default class SourceFactory {
     }
 
     switch (type.toLowerCase()) {
+      case 'websocket':
       case 'comote': {
         // @todo - check config
-        return await this.#createComoteSource(config);
+        return await this.#createWebsocketSource(config);
       }
+      case 'osc':
       case 'riot': {
         // @todo - check config
-        return await this.#createRiotSource(config);
+        return await this.#createOscSource(config);
       }
       case 'aggregated': {
         // @todo - check config
@@ -59,8 +64,8 @@ export default class SourceFactory {
   }
 
   async stop() {
-    for (let wsServer of this.#wsServers.values()) {
-      await wsServer.stop();
+    for (let { server: wsServer } of this.#wsServers.values()) {
+      await wsServer.close();
     }
 
     for (let oscClient of this.#oscClients.values()) {
@@ -76,32 +81,47 @@ export default class SourceFactory {
     this.#oscServers.clear();
   }
 
-  async #createComoteSource(config) {
-    // @todo
-    // - make port choice more simple and resilient: if no explicit port
-    // given, just pick one randomly or reuse an existing server
-    // - Using comote server may be problem to deploy online
+  async #createWebsocketSource(config) {
     const { port } = config;
 
     if (!this.#wsServers.has(port)) {
-      const server = new ComoteServer({
-        ws: { port },
-      }, {
-        verbose: config.verbose,
-      });
-      await server.start();
+      if (config.verbose) {
+        console.log(`> como: Launching WebSocket server on port: ${port}`);
+      }
 
-      this.#wsServers.set(port, server);
+      const { promise, resolve, reject } = Promise.withResolvers();
+      const server = new WebSocketServer({ port });
+      // use a proxy to parse message only once
+      const serverProxy = new EventEmitter();
+
+      server.on('connection', (ws) => {
+        ws.on('message', msg => {
+          msg = JSON.parse(msg);
+          serverProxy.emit('message', msg);
+        });
+      });
+
+      server.on('error', reject);
+      server.on('listening', resolve);
+
+      try {
+        await promise;
+      } catch (err) {
+        console.log(err);
+        return;
+      }
+
+      this.#wsServers.set(port, { server, serverProxy });
     }
 
-    const server = this.#wsServers.get(port);
-    const source = new ComoteSource(this.como, server, config);
+    const { serverProxy } = this.#wsServers.get(port);
+    const source = new ComoteSource(this.como, serverProxy, config);
     await source.init();
 
     return source;
   }
 
-  async #createRiotSource(config) {
+  async #createOscSource(config) {
     const { port } = config;
 
     if (!this.#oscServers.has(port)) {
@@ -111,6 +131,7 @@ export default class SourceFactory {
 
       const { promise, resolve } = Promise.withResolvers();
       const oscServer = new OscServer(port, '0.0.0.0');
+
       oscServer.on('listening', () => {
         if (config.verbose) {
           console.log(`> como: OSC server listening`);

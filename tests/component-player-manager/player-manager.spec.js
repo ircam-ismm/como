@@ -74,7 +74,7 @@ describe('# PlayerManager', () => {
       assert.deepEqual(values, cloneValues);
     });
 
-    it.only(`duplicated player should share the same shared state instance defined in script`, async () => {
+    it(`duplicated player should share the same shared state instance defined in script`, async () => {
       const sourceId = await client.sourceManager.createSource(sourceConfig);
       const playerId = await client.playerManager.createPlayer(sourceId);
       assert.isDefined(playerId);

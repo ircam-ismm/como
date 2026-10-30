@@ -1,5 +1,4 @@
-- [ ] `scriptName` & `scriptSharedStateClassName` are not updated at the sae time which is confusing
-  + workaround `scriptNameRequest` -> [`scriptName` & `scriptSharedStateClassName`]
+- [ ] Rationalize state param naming, i.e. uuid, id, name, etc.
 
 
 - [ ] make sure projects directory can live alongside (not within) the application

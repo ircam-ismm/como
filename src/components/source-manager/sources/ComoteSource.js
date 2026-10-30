@@ -52,20 +52,20 @@ export default class ComoteSource extends AbstractSource {
 
     super.init(state);
 
-    this.#server.addWsListener(this.#onData);
+    this.#server.on('message', this.#onMessage);
 
     return true;
   }
 
   async delete() {
     clearTimeout(this.#activeTimeoutId);
-    this.#server.removeWsListener(this.#onData);
+    this.#server.off('message', this.#onMessage);
 
     await this.state.delete();
   }
 
-  #onData = (data) => {
-    if (data.source === ComoteSource.type && data.id === this.#config.id) {
+  #onMessage = (frame) => {
+    if (frame.source === ComoteSource.type && frame.id === this.#config.id) {
       clearTimeout(this.#activeTimeoutId);
 
       if (!this.state.get('active')) {
@@ -77,7 +77,7 @@ export default class ComoteSource extends AbstractSource {
       }, this.#activeTimeoutPeriod);
 
       // source frames are multichannel, so we wrap in an array
-      this.state.set({ frame: [data] });
+      this.state.set({ frame: [frame] });
     }
   };
 }

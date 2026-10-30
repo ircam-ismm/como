@@ -66,7 +66,7 @@ describe('# SourceManager', () => {
 
   describe(`## createSource`, () => {
 
-    describe(`### comote`, () => {
+    describe(`### websocket`, () => {
       const config = configs.comote;
 
       it(`should create a source locally`, async () => {
@@ -116,7 +116,7 @@ describe('# SourceManager', () => {
       });
     });
 
-    describe(`### riot`, () => {
+    describe(`### osc`, () => {
       const config = configs.riot;
 
       it(`should create a source locally`, async () => {
