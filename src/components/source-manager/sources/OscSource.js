@@ -16,8 +16,8 @@ const DEFAULT_ACTIVE_TIMEOUT_MS = 500;
 const FREQUENCY_MAX = 1000; // Hz
 const INTERVAL_MIN = 1e3 / FREQUENCY_MAX; // ms
 
-export default class RiotSource extends AbstractSource {
-  static type = 'riot';
+export default class OscSource extends AbstractSource {
+  static type = 'osc';
 
   #server;
   #config;
@@ -43,10 +43,10 @@ export default class RiotSource extends AbstractSource {
 
     const state = await this.como.stateManager.create(`${this.como.sourceManager.name}:source`, {
       id: this.#config.id,
-      type: RiotSource.type,
+      type: OscSource.type,
       nodeId: this.como.nodeId,
       infos: {
-        receivePort: this.#config.port,
+        port: this.#config.port,
       },
     });
 

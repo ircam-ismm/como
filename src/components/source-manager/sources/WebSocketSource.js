@@ -2,11 +2,10 @@
 import AbstractSource from './AbstractSource.js';
 import os from 'node:os';
 
-const DEFAULT_INTERVAL_MS = 100;
 const DEFAULT_ACTIVE_TIMEOUT_MS = 500;
 
-export default class ComoteSource extends AbstractSource {
-  static type = 'comote';
+export default class WebSocketSource extends AbstractSource {
+  static type = 'websocket';
 
   #server;
   #config;
@@ -22,31 +21,14 @@ export default class ComoteSource extends AbstractSource {
   }
 
   async init() {
-    const interval = this.#config.interval || DEFAULT_INTERVAL_MS;
     this.#activeTimeoutPeriod = this.#config.activeTimeout || DEFAULT_ACTIVE_TIMEOUT_MS;
 
     const state = await this.como.stateManager.create(`${this.como.sourceManager.name}:source`, {
       id: this.#config.id,
-      type: ComoteSource.type,
+      type: WebSocketSource.type,
       nodeId: this.como.nodeId,
-      // ```
-      // id: 0,
-      // interval: 10, // period in ms
-      // ws: {
-      //   port: 8901,
-      //   hostname: wifiInfos.ip,
-      //   autostart: true,
-      // },
-      // [webview: `http://${wifiInfos.ip}:${config.env.port}/webview`,]
-      // ```
       infos: {
-        id: this.#config.id,
-        interval,
-        ws: {
-          hostname: os.hostname().split('.')[0] + '.local',
-          port: this.#config.port,
-          autostart: true,
-        },
+        port: this.#config.port,
       },
     });
 
@@ -65,7 +47,7 @@ export default class ComoteSource extends AbstractSource {
   }
 
   #onMessage = (frame) => {
-    if (frame.source === ComoteSource.type && frame.id === this.#config.id) {
+    if (frame.id === this.#config.id) {
       clearTimeout(this.#activeTimeoutId);
 
       if (!this.state.get('active')) {

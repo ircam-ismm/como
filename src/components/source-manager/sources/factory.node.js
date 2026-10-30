@@ -9,8 +9,8 @@ import {
   Client as OscClient,
 } from 'node-osc';
 
-import ComoteSource from './ComoteSource.js';
-import RiotSource from './RiotSource.js';
+import OscSource from './OscSource.js';
+import WebSocketSource from './WebSocketSource.js';
 import AggregatedSource from './AggregatedSource.js';
 import OscBridgeSource from './OscBridgeSource.js';
 import StreamPlayerSource from './StreamPlayerSource.js';
@@ -115,7 +115,7 @@ export default class SourceFactory {
     }
 
     const { serverProxy } = this.#wsServers.get(port);
-    const source = new ComoteSource(this.como, serverProxy, config);
+    const source = new WebSocketSource(this.como, serverProxy, config);
     await source.init();
 
     return source;
@@ -144,7 +144,7 @@ export default class SourceFactory {
     }
 
     const server = this.#oscServers.get(port);
-    const source = new RiotSource(this.como, server, config);
+    const source = new OscSource(this.como, server, config);
     await source.init();
 
     return source;
