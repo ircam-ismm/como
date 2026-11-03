@@ -94,6 +94,27 @@ describe('# PlayerManager', () => {
       await delay(20);
       assert.equal(playerClone[aScriptSharedState].get('myBoolean'), true);
     });
+
+    it(`duplicated player should share the same shared state instance defined in script - duplicate after script is set`, async () => {
+      const sourceId = await client.sourceManager.createSource(sourceConfig);
+      const playerId = await client.playerManager.createPlayer(sourceId);
+      assert.isDefined(playerId);
+      const player = await client.playerManager.getPlayer(playerId);
+      await player.setScript('test');
+
+      const playerClone = await server.playerManager.getPlayer(playerId);
+
+      assert.isNotNull(player[aScriptSharedState]);
+      assert.isNotNull(playerClone[aScriptSharedState]);
+
+      assert.equal(player[aScriptSharedState].isOwner, true);
+      assert.equal(playerClone[aScriptSharedState].isOwner, false);
+      // update
+      player[aScriptSharedState].set({ myBoolean: true });
+
+      await delay(20);
+      assert.equal(playerClone[aScriptSharedState].get('myBoolean'), true);
+    });
   });
 
   describe('## getPlayer', () => {

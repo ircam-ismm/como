@@ -44,6 +44,11 @@ class Player {
   #scriptLastState = null;
 
   #unsubscribeSession = null;
+  #unsubscribeVolume = null;
+  #unsubscribeMute = null;
+  #unsubscribeScriptName = null;
+  #unsubscribeSessionId = null;
+  #unsubscribeScriptLoaded = null; // for duplicated players only
   // audio
   #muteNode;
   #volumeNode;
@@ -109,19 +114,6 @@ class Player {
     return this.#scriptSharedState;
   }
 
-  /**
-   * Reconnect output node to destination.
-   * Allows to have a script running outside a session.
-   * @private
-   */
-  #reconnectDestination() {
-    // re-connect
-    const fadeInTime = this.#como.audioContext.currentTime;
-    this.#outputNode.connect(this.#como.audioContext.destination);
-    this.#outputNode.gain.setValueAtTime(0, fadeInTime);
-    this.#outputNode.gain.linearRampToValueAtTime(1, fadeInTime + 0.01);
-  }
-
   /** @private */
   async init(withState = null) {
     if (!this.#como.sourceManager.sourceExists(this.#sourceId)) {
@@ -137,7 +129,9 @@ class Player {
       this.#state = withState;
       this.#state.onDetach(async () => await this.delete());
     } else {
+      this.#isOriginal = true;
       let playerId;
+
       if (this.#requestedId === null) {
         playerId = `${this.#como.id}-${idGenerator()}`;
       } else {
@@ -155,103 +149,41 @@ class Player {
       });
     }
 
-    this.state.onUpdate(async updates => {
-      for (let [key, value] of Object.entries(updates)) {
-        switch (key) {
-          case 'scriptName': {
-            await this.setScript(value);
-            break;
-          }
-          case 'sessionId': {
-            if (this.#isOriginal) {
-              await this.state.set({ sessionLoading: true });
-            }
+    this.#unsubscribeVolume = this.#state.onUpdate('volume', this.#setVolume);
+    this.#unsubscribeMute = this.#state.onUpdate('mute', this.#setMute);
+    this.#unsubscribeScriptName = this.#state.onUpdate('scriptName', this.#setScript);
+    this.#unsubscribeSessionId = this.#state.onUpdate('sessionId', this.#setSession);
 
-            const sessionId = value;
+    //
+    this.#setVolume(this.#state.get('volume'));
+    this.#setMute(this.#state.get('mute'));
 
-            // disconnect from current output, be it a session bus or the destination
-            const fadeOutTime = this.#como.audioContext.currentTime;
-            this.#outputNode.gain.setValueAtTime(1, fadeOutTime);
-            this.#outputNode.gain.linearRampToValueAtTime(0, fadeOutTime + 0.01);
-            await sleep(0.01);
-            this.#outputNode.disconnect();
+    // finalize duplicate instantiation
+    if (!this.#isOriginal) {
+      const sessionId = this.#state.get('sessionId');
+      const scriptName = this.#state.get('scriptName');
 
-            if (this.#unsubscribeSession) {
-              this.#unsubscribeSession();
-            }
-
-            if (sessionId === null) {
-              this.#reconnectDestination();
-
-              if (this.#isOriginal) {
-                await this.state.set({ scriptName: null, sessionLoading: false });
-              }
-              break; // nothing left to do
-            }
-
-            const session = this.#como.sessionManager.getSession(sessionId);
-
-            if (!session) {
-              console.log(`Cannot attach player ${this.state.get('id')} to session ${sessionId}: session does not exists`);
-              this.#reconnectDestination();
-
-              if (this.#isOriginal) {
-                this.state.set({ scriptName: null, sessionId: null, sessionLoading: false });
-              }
-              break;
-            }
-
-            // load default script
-            const defaultScript = session.get('defaultScript');
-            await this.setScript(defaultScript);
-
-            const sessionBus = this.#como.sessionManager.getSessionBus(sessionId);
-            const fadeInTime = this.#como.audioContext.currentTime;
-            // connect to session bus
-            this.#outputNode.connect(sessionBus);
-            this.#outputNode.gain.setValueAtTime(0, fadeInTime);
-            this.#outputNode.gain.linearRampToValueAtTime(1, fadeInTime + 0.01);
-
-            if (this.#isOriginal) {
-              await this.state.set({ sessionLoading: false });
-            }
-
-            // handle session changes that must propagate to the player script
-            this.#unsubscribeSession = session.onUpdate(async updates => {
-              for (let [name, value] of Object.entries(updates)) {
-                switch (name) {
-                  case 'defaultScript': {
-                    await this.setScript(value);
-                    break;
-                  }
-                  case 'soundbank': {
-                    await this.#reloadScript();
-                    break;
-                  }
-                }
-              }
-            });
-            break;
-          }
-          case 'mute': {
-            const gain = value ? 0 : 1;
-            this.#muteNode.gain.setTargetAtTime(gain, this.#como.audioContext.currentTime, 0.003);
-            break;
-          }
-          case 'volume': {
-            const gain = decibelToLinear(value);
-            this.#volumeNode.gain.setTargetAtTime(gain, this.#como.audioContext.currentTime, 0.003);
-            break;
-          }
-        }
+      if (sessionId) {
+        await this.#setSession(sessionId);
+      } else if (scriptName !== null) {
+        await this.#setScript(scriptName);
       }
-    });
+
+      // duplicated Player reloads the script only when the original reload has finished
+      this.#unsubscribeScriptLoaded = this.#state.onUpdate('scriptLoaded', value => {
+        if (value) {
+          this.#reloadScript();
+        }
+      });
+    }
   }
 
   /**
    * Delete the player
    */
   async delete() {
+    this.#releaseScript();
+
     // if the source is not owned we can delete it safely
     if (!this.#source.isOwned) {
       await this.#source.detach();
@@ -261,6 +193,16 @@ class Player {
     // They must still live in the stateManager collection.
     if (this.#state.isOwned) {
       await this.#state.delete();
+    } else {
+      // clear listener on instance
+      this.#unsubscribeVolume();
+      this.#unsubscribeMute();
+      this.#unsubscribeScriptName();
+      this.#unsubscribeSessionId();
+      // duplicated only
+      if (this.#unsubscribeScriptLoaded) {
+        this.#unsubscribeScriptLoaded();
+      }
     }
   }
 
@@ -270,13 +212,105 @@ class Player {
    *  from current script.
    */
   async setScript(scriptName = null) {
-    if (this.#state.get('scriptName') !== scriptName) {
-      // Keep state in sync if method is called directly
-      // Note that this will resolve after the onUpdate execution
-      await this.#state.set('scriptName', scriptName);
+    await this.#state.set('scriptName', scriptName);
+  }
+
+  /**
+   * Reconnect output node to destination. Allows to have a script running outside a session.
+   * @private
+   */
+  #reconnectDestination() {
+    // re-connect
+    const fadeInTime = this.#como.audioContext.currentTime;
+    this.#outputNode.connect(this.#como.audioContext.destination);
+    this.#outputNode.gain.setValueAtTime(0, fadeInTime);
+    this.#outputNode.gain.linearRampToValueAtTime(1, fadeInTime + 0.01);
+  }
+
+  #setVolume = value => {
+    const gain = decibelToLinear(value);
+    this.#volumeNode.gain.setTargetAtTime(gain, this.#como.audioContext.currentTime, 0.003);
+  };
+
+  #setMute = value => {
+    const gain = value ? 0 : 1;
+    this.#muteNode.gain.setTargetAtTime(gain, this.#como.audioContext.currentTime, 0.003);
+  };
+
+  #setSession = async value => {
+    if (this.#isOriginal) {
+      await this.state.set({ sessionLoading: true });
+    }
+
+    const sessionId = value;
+
+    // disconnect from current output, be it a session bus or the destination
+    const fadeOutTime = this.#como.audioContext.currentTime;
+    this.#outputNode.gain.setValueAtTime(1, fadeOutTime);
+    this.#outputNode.gain.linearRampToValueAtTime(0, fadeOutTime + 0.01);
+    await sleep(0.01);
+    this.#outputNode.disconnect();
+
+    if (this.#unsubscribeSession) {
+      this.#unsubscribeSession();
+    }
+
+    if (sessionId === null) {
+      this.#reconnectDestination();
+
+      if (this.#isOriginal) {
+        await this.state.set({ scriptName: null, sessionLoading: false });
+      }
+      return; // nothing left to do
+    }
+
+    const session = this.#como.sessionManager.getSession(sessionId);
+
+    if (!session) {
+      console.log(`Cannot attach player ${this.state.get('id')} to session ${sessionId}: session does not exists`);
+      this.#reconnectDestination();
+
+      if (this.#isOriginal) {
+        this.state.set({ scriptName: null, sessionId: null, sessionLoading: false });
+      }
       return;
     }
 
+    // load default script
+    const defaultScript = session.get('defaultScript');
+    await this.setScript(defaultScript);
+
+    const sessionBus = this.#como.sessionManager.getSessionBus(sessionId);
+    const fadeInTime = this.#como.audioContext.currentTime;
+    // connect to session bus
+    this.#outputNode.connect(sessionBus);
+    this.#outputNode.gain.setValueAtTime(0, fadeInTime);
+    this.#outputNode.gain.linearRampToValueAtTime(1, fadeInTime + 0.01);
+
+    if (this.#isOriginal) {
+      await this.state.set({ sessionLoading: false });
+    }
+
+    // handle session changes that must propagate to the player script
+    this.#unsubscribeSession = session.onUpdate(async updates => {
+      for (let [name, value] of Object.entries(updates)) {
+        switch (name) {
+          case 'defaultScript': {
+            await this.setScript(value);
+            break;
+          }
+          case 'soundbank': {
+            if (this.#isOriginal) {
+              await this.#reloadScript();
+            }
+            break;
+          }
+        }
+      }
+    });
+  };
+
+  #setScript = async scriptName => {
     if (this.#script) {
       await this.#releaseScript();
       await this.#script.detach();
@@ -300,16 +334,24 @@ class Player {
 
       // make sure the script actually changed to prevent infinite loops on error
       if (this.#como.runtime === 'node' && 'nodeBuild' in updates) {
-        await this.#reloadScript();
+        if (this.#isOriginal) {
+          await this.#reloadScript();
+        }
       }
 
       if (this.#como.runtime === 'browser' && 'browserBuild' in updates) {
-        await this.#reloadScript();
+        if (this.#isOriginal) {
+          await this.#reloadScript();
+        }
       }
     });
 
-    await this.#reloadScript();
-  }
+    if (this.#isOriginal
+      || (!this.#isOriginal && this.#state.get('scriptLoaded') === true)
+    ) {
+      await this.#reloadScript();
+    }
+  };
 
   /** @private */
   async #releaseScript({ silent = false } = {}) {
@@ -352,7 +394,7 @@ class Player {
     }
 
     // clean script shared state if any
-    if (this.#scriptSharedState !== null) {
+    if (this.#isOriginal && this.#scriptSharedState !== null) {
       try {
         await this.#scriptSharedState.delete();
       } catch {
@@ -362,21 +404,17 @@ class Player {
       }
       const scriptSharedStateClassName = this.state.get('scriptSharedStateClassName');
 
-      // clean state
-      if (this.#isOriginal) {
-        await this.state.set({
-          scriptSharedStateClassName: null,
-          scriptSharedStateId: null,
-          scriptLoaded: false,
-        });
+      await this.state.set({
+        scriptSharedStateClassName: null,
+        scriptSharedStateId: null,
+        scriptLoaded: false,
+      });
 
-        // clean class
-        this.#como.requestRfc(
-          this.#como.constants.SERVER_ID,
-          `${this.#como.playerManager.name}:deleteSharedStateClass`,
-          { scriptSharedStateClassName },
-        );
-      }
+      this.#como.requestRfc(
+        this.#como.constants.SERVER_ID,
+        `${this.#como.playerManager.name}:deleteSharedStateClass`,
+        { scriptSharedStateClassName },
+      );
     }
 
     this.#scriptModule = null;
@@ -502,8 +540,9 @@ class Player {
           scriptLoaded: true,
         });
       } else {
-        await this.#state.waitFor(values => values.scriptSharedStateClassName !== null);
-        this.#scriptSharedState = await this.#como.playerManager.getScriptSharedState(this.id);
+        const scriptSharedStateClassName = this.#state.get('scriptSharedStateClassName');
+        const scriptSharedStateId = this.#state.get('scriptSharedStateId');
+        this.#scriptSharedState = await this.#como.stateManager.attach(scriptSharedStateClassName, scriptSharedStateId);
       }
     }
 
