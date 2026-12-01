@@ -81,6 +81,8 @@ class PrivateModel {
   }
 
   async train(label = null) {
+    this.#state.set({ training: true });
+
     const config = this.#state.get('config').payload;
     const parameters = this.#state.getUnsafe('parameters');
     let examples = this.#examples;
@@ -117,7 +119,7 @@ class PrivateModel {
         parameters = singleOrMultiClassParameters;
       }
 
-      await this.#state.set({ parameters });
+      await this.#state.set({ parameters, training: false });
     } catch (err) {
       return err;
     }

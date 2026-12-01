@@ -21,4 +21,8 @@ export default {
     type: 'any',
     default: {},
   },
+  training: {
+    type: 'boolean',
+    default: false,
+  },
 };
