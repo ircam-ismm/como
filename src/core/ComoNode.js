@@ -68,7 +68,7 @@ class ComoNode {
 
     // do not try to access an actual soundcard in CI
     const audioContextOptions = (globalThis.process?.env.ENV === 'ci')
-      ? { sinkId: { type:'none' } }
+      ? { sinkId: { type: 'none' } }
       : {};
 
     this.#audioContext = new AudioContext(audioContextOptions);
