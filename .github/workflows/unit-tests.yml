@@ -18,7 +18,10 @@ jobs:
           node-version: 24
 
       - name: Install dependencies
-        run: npm install
+        run: |
+          sudo apt-get update
+          sudo apt-get install --assume-yes --no-install-recommends libpipewire-0.3
+          npm install
 
       - name: Lint
         run: npm run lint
